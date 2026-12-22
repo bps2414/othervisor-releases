@@ -1,0 +1,51 @@
+# Copies a release of bps2414/othervisor here, after checking its hashes, and tells the consoles about it: they
+# read update.txt from this branch.
+name: Copy a release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Tag of the release in bps2414/othervisor, such as v0.2.0
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  copy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      SOURCE: bps2414/othervisor
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Download and check
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          mkdir "$RUNNER_TEMP/files"
+          gh release download "$TAG" --repo "$SOURCE" --dir "$RUNNER_TEMP/files"
+          cd "$RUNNER_TEMP/files"
+          sha256sum -c SHA256SUMS.txt
+          grep -qx "version=${TAG#v}" update.txt
+          tail -n +2 update.txt | while IFS='= ' read -r name hash size; do
+            echo "$hash  $name" | sha256sum -c -
+            [ "$(stat -c %s "$name")" = "$size" ]
+          done
+      - name: Release
+        run: |
+          gh release view "$TAG" --repo "$SOURCE" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          printf '\nSource code: https://github.com/%s/tree/%s\n' "$SOURCE" "$TAG" >> "$RUNNER_TEMP/notes.md"
+          case "$TAG" in v0.*) pre=--prerelease ;; *) pre= ;; esac
+          gh release create "$TAG" "$RUNNER_TEMP"/files/* --repo "$GITHUB_REPOSITORY" $pre \
+            --title "Othervisor ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Tell the consoles
+        run: |
+          cp "$RUNNER_TEMP/files/update.txt" update.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update.txt
+          git commit -m "Othervisor ${TAG#v}"
+          git push
