@@ -30,7 +30,7 @@ jobs:
           cd "$RUNNER_TEMP/files"
           sha256sum -c SHA256SUMS.txt
           grep -qx "version=${TAG#v}" update.txt
-          tail -n +2 update.txt | while IFS='= ' read -r name hash size; do
+          tail -n +2 update.txt | grep -v '^signature=' | while IFS='= ' read -r name hash size; do
             echo "$hash  $name" | sha256sum -c -
             [ "$(stat -c %s "$name")" = "$size" ]
           done
